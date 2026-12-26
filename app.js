@@ -3166,6 +3166,7 @@ function route(){
   if(!canView(view)){view=VIEWS.find(canView)||'dashboard'}
   VIEWS.forEach(v=>$('#v-'+v).hidden=v!==view);
   $$('.tabs a').forEach(a=>a.getAttribute('href')==='#'+view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  const cur=$('.tabs a[aria-current=page]');if(cur&&document.body.classList.contains('touch'))try{cur.scrollIntoView({block:'nearest',inline:'center'})}catch(e){}
   render();
 }
 const RENDER={};
@@ -3175,6 +3176,7 @@ function render(){
   $$('[data-act=pdf-igv]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.settings.pdfIgv));
   if(hasUsers()&&!ME)return;
   (RENDER[view]||(()=>{}))();
+  rQuick();
 }
 
 /* Panel */
@@ -4221,6 +4223,7 @@ RENDER.config=function(){
    <label>Retener solo si el comprobante supera (S/)<input id="pa-rm" type="number" min="0" step="1" value="${st.retMin}"></label>
    <label>Almacén por defecto<select id="pa-wh">${whOpts(st.defWh)}</select></label>
    <label>Bloqueo automático por inactividad<select id="pa-lock">${[[0,'Nunca'],[5,'5 minutos'],[10,'10 minutos'],[15,'15 minutos'],[30,'30 minutos'],[60,'1 hora']].map(([v,l])=>`<option value="${v}" ${(+st.lockMin||0)===v?'selected':''}>${l}</option>`).join('')}</select></label>
+   <label>Modo táctil en este equipo (tablet)<select id="pa-touch">${[['auto','Automático'],['on','Siempre'],['off','Nunca']].map(([v,l])=>`<option value="${v}" ${touchPref()===v?'selected':''}>${l}</option>`).join('')}</select></label>
    <label class="ck span2"><input type="checkbox" id="pa-logo" ${st.pdfLogo!==false?'checked':''}>Logo de la empresa en la cabecera de los PDF</label>
    <label class="ck span2"><input type="checkbox" id="pa-wm" ${st.pdfWm!==false?'checked':''}>Marca de agua del logo (muy suave) en el centro de los PDF</label>
    <label class="ck span2"><input type="checkbox" id="pa-deco" ${st.pdfDeco!==false?'checked':''}>Esferas decorativas en la franja azul de los PDF</label>
@@ -4993,6 +4996,50 @@ if(CL){
   }
 }
 
+/* ---------- uso fácil en tablet: modo táctil, accesos rápidos y listas en tarjetas ---------- */
+const TCH='centralaa-touch';
+const touchPref=()=>{try{return localStorage.getItem(TCH)||'auto'}catch(e){return 'auto'}};
+const touchOn=()=>{const p=touchPref();return p==='on'||(p==='auto'&&matchMedia('(pointer: coarse)').matches)};
+const ICO={
+  venta:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  cot:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  svc:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  cobrar:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v.01M18 15v.01"/>',
+  stock:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+  cliente:'<circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6"/>',
+  compra:'<path d="M3 4h2l2.4 11h10.2L20 8H6.3"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
+  gasto:'<path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3S9.5 10 12 10.5s4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"/>'};
+const QUICK=[['venta','Nueva venta','salidas'],['cot','Nueva cotización','salidas'],['svc','Cotización de servicio','servicios'],['cobrar','Cobrar','cobranzas'],
+  ['stock','Ver stock','productos'],['cliente','Nuevo cliente','clientes'],['compra','Registrar compra','entradas'],['gasto','Registrar gasto','gastos']];
+const quickTiles=()=>QUICK.filter(q=>canView(q[2])).map(([k,l])=>`<button class="qtile" data-act="qk" data-k="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span></button>`).join('');
+function rQuick(){
+  const on=touchOn(),d=$('#d-quick');if(d){d.hidden=!on;if(on)d.innerHTML=quickTiles()}
+  let f=$('#fab');if(!f){f=document.createElement('button');f.id='fab';f.className='fab';f.dataset.act='qk-menu';f.setAttribute('aria-label','Acciones rápidas');f.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';document.body.appendChild(f)}
+  f.hidden=!on||(hasUsers()&&!ME)||!QUICK.some(q=>canView(q[2]));
+}
+function goView(v,then){const go=()=>{route();setTimeout(then||(()=>{}),80)};if(location.hash==='#'+v)go();else{location.hash='#'+v;setTimeout(()=>then&&then(),120)}}
+const focusEl=(sel,scroll)=>{const e=$(sel);if(!e)return;(scroll?$(scroll):e).scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>{try{e.focus({preventScroll:true})}catch(x){}},250)};
+function doQuick(k){
+  if(!$('#modal').hidden)closeModal();
+  const q=QUICK.find(x=>x[0]===k);if(!q||!canView(q[2]))return;
+  if(k==='venta'||k==='cot')return goView('salidas',()=>{focusEl('.scan-in[data-k="out"]','#v-salidas .card');if(k==='cot')toast('Agrega los productos y pulsa «Guardar cotización + PDF»')});
+  if(k==='svc')return goView('servicios',()=>{svD=null;svFill(null);focusEl('#sv-title','#sv-editor')});
+  if(k==='stock')return goView('productos',()=>focusEl('#p-q'));
+  if(k==='cliente')return goView('clientes',()=>partyForm('c'));
+  if(k==='compra')return goView('entradas',()=>focusEl('.scan-in[data-k="in"]','#v-entradas .card'));
+  if(k==='gasto')return goView('gastos',()=>focusEl('#g-amt'));
+  goView(q[2]);
+}
+/* listas en tarjetas en pantallas angostas (tablet vertical, celular) */
+const CARD_IDS=['p-table','c-table','sp-table','out-hist','in-hist','sv-table','g-table','r-table','pp-table','cj-table','k-table','out-lines','in-lines','sv-lines'];
+function labelTable(t){const ths=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());t.querySelectorAll('tbody tr').forEach(tr=>{let i=0;[...tr.children].forEach(td=>{const cs=+td.colSpan||1,l=cs>1?'':(ths[i]||'');if(td.dataset.l!==l)td.dataset.l=l;i+=cs})})}
+function cardsInit(){CARD_IDS.forEach(id=>{const t=document.getElementById(id);if(!t||t.dataset.cards)return;t.dataset.cards='1';t.classList.add('cards');labelTable(t);new MutationObserver(()=>labelTable(t)).observe(t,{childList:true,subtree:true})})}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act="qk"],[data-act="qk-menu"]');if(!b)return;
+  if(b.dataset.act==='qk')return doQuick(b.dataset.k);
+  openModal('¿Qué quieres hacer?',`<div class="qgrid">${quickTiles()}</div>`)});
+document.addEventListener('change',e=>{if(e.target.id!=='pa-touch')return;try{localStorage.setItem(TCH,e.target.value)}catch(x){}applyTouch();toast(touchOn()?'Modo táctil activado en este equipo':'Modo táctil desactivado en este equipo')});
+function applyTouch(){document.body.classList.toggle('touch',touchOn());rQuick()}
+
 /* ---------- eventos ---------- */
 const findSale=id=>S.sales.find(x=>x.id===id);
 document.addEventListener('click',async e=>{
@@ -5167,6 +5214,6 @@ new MutationObserver(()=>{$('#themeBtn').textContent=isDark()?'Tema claro':'Tema
 if(IN_FRAME)$$('.cam').forEach(b=>b.hidden=true);
 
 ['in','out','ord'].forEach(k=>$('#'+k+'-mode').value=mode());
-applyTheme();recompute();checkSession();route();if(CLOUD_ON)cInit();else fsInit();
+applyTheme();cardsInit();applyTouch();recompute();checkSession();route();if(CLOUD_ON)cInit();else fsInit();
 
 }
