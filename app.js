@@ -2815,6 +2815,7 @@ function seed(){
 function norm(d){
   if(!d||!Array.isArray(d.products))throw new Error('formato');
   d.settings=Object.assign(DEF_SET(),d.settings||{});
+  if(!d.tomb||typeof d.tomb!=='object'||Array.isArray(d.tomb))d.tomb={};
   d.settings.company=Object.assign(DEF_CO(),d.settings.company||{});
   for(const k of['clients','suppliers','purchases','sales','quotes','svcQuotes','returns','orders','transfers','adjust','expenses','cashMoves','users','log'])if(!Array.isArray(d[k]))d[k]=[];
   if(!Array.isArray(d.warehouses)||!d.warehouses.length)d.warehouses=[{id:'w1',name:'Almacén principal'}];
@@ -4601,16 +4602,18 @@ async function gApi(url,opt){
   if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}throw cErr('http',m||('Error '+r.status+' de Google'))}
   return r;
 }
-async function dFind(){const q=encodeURIComponent(`name='${DFILE}' and trashed=false`);const j=await(await gApi(`${DAPI}?q=${q}&spaces=drive&orderBy=modifiedTime desc&fields=files(id,version,modifiedTime)`)).json();return(j.files||[])[0]||null}
-async function dMeta(id){const m=await(await gApi(`${DAPI}/${id}?fields=id,version,modifiedTime,trashed`)).json();if(m.trashed)throw cErr('nf','El archivo de Drive está en la papelera');return m}
+/* huella del contenido: cambia solo si cambia el archivo (el número de versión de Drive sube también por procesos internos de Google) */
+const tagOf=m=>String(m.headRevisionId||m.md5Checksum||m.version);
+async function dFind(){const q=encodeURIComponent(`name='${DFILE}' and trashed=false`);const j=await(await gApi(`${DAPI}?q=${q}&spaces=drive&orderBy=modifiedTime desc&fields=files(id,version,modifiedTime,headRevisionId,md5Checksum)`)).json();return(j.files||[])[0]||null}
+async function dMeta(id){const m=await(await gApi(`${DAPI}/${id}?fields=id,version,modifiedTime,trashed,headRevisionId,md5Checksum`)).json();if(m.trashed)throw cErr('nf','El archivo de Drive está en la papelera');return m}
 async function dGet(id){return(await gApi(`${DAPI}/${id}?alt=media`)).text()}
 async function dCreate(body){
   const b='erp'+crypto.getRandomValues(new Uint32Array(2)).join('');
   const meta={name:DFILE,mimeType:'application/json',description:'Datos cifrados del ERP Central A&A. No editar ni mover a la papelera.'};
   const payload=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
-  return(await gApi(`${UAPI}?uploadType=multipart&fields=id,version,modifiedTime`,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:payload})).json();
+  return(await gApi(`${UAPI}?uploadType=multipart&fields=id,version,modifiedTime,headRevisionId,md5Checksum`,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:payload})).json();
 }
-async function dUpdate(id,body){return(await gApi(`${UAPI}/${id}?uploadType=media&fields=id,version,modifiedTime`,{method:'PATCH',headers:{'Content-Type':'application/json'},body})).json()}
+async function dUpdate(id,body){return(await gApi(`${UAPI}/${id}?uploadType=media&fields=id,version,modifiedTime,headRevisionId,md5Checksum`,{method:'PATCH',headers:{'Content-Type':'application/json'},body})).json()}
 
 /* --- estado visible --- */
 function cUI(state,msg){
@@ -4629,9 +4632,9 @@ function cFail(e){
 }
 
 /* --- sincronización --- */
-function cDirty(){if(!CL)return;cst.dirty=true;cSave();if(!cst.fileId||!cKey)return;cUI(navigator.onLine?'pend':'off');clearTimeout(cTimer);cTimer=setTimeout(cPush,2500)}
+function cDirty(){if(!CL)return;const nt=JSON.stringify(S.tomb);tombTrack();if(JSON.stringify(S.tomb)!==nt)localSave();cst.dirty=true;cSave();if(!cst.fileId||!cKey)return;cUI(navigator.onLine?'pend':'off');clearTimeout(cTimer);cTimer=setTimeout(cPush,2500)}
 async function cPush(){
-  if(!CL||!cst.fileId||!cKey||cAsk)return;
+  if(!CL||!cst.fileId||!cKey||cAsk||!tabOn)return;
   if(!navigator.onLine)return cUI('off');
   if(cBusy){cAgain=true;return}
   try{const n=JSON.parse(localStorage.getItem(CLK)||'{}');if(n.version&&n.fileId===cst.fileId)cst.version=n.version}catch(e){}
@@ -4640,28 +4643,42 @@ async function cPush(){
   try{
     cUI('busy');
     const m=await dMeta(cst.fileId);
-    if(String(m.version)!==String(cst.version)){cBusy=false;return cPull(true)}
-    const at=S.updatedAt,r=await dUpdate(cst.fileId,await seal(S));
-    cst.version=String(r.version);cst.lastSync=Date.now();if(S.updatedAt===at)cst.dirty=false;cSave();
+    if(tagOf(m)!==cst.version){cBusy=false;return cPull(true)}
+    const at=S.updatedAt,snap=JSON.stringify(S),r=await dUpdate(cst.fileId,await seal(S));
+    await baseSet(snap);cst.version=tagOf(r);cst.base=at;cst.lastSync=Date.now();if(S.updatedAt===at)cst.dirty=false;cSave();
     cUI(cst.dirty?'pend':'ok');
   }catch(e){cFail(e)}
   cBusy=false;
   if(cAgain||(cst.dirty&&cState==='pend')){cAgain=false;clearTimeout(cTimer);cTimer=setTimeout(cPush,1500)}
 }
 async function cPull(force){
-  if(!CL||!cst.fileId||!cKey||cBusy||cAsk)return;
+  if(!CL||!cst.fileId||!cKey||cBusy||cAsk||!tabOn)return;
   if(!navigator.onLine)return cUI('off');
   if(!force&&Date.now()-cLastPull<8000)return;cLastPull=Date.now();
   cBusy=true;
   try{
     const m=await dMeta(cst.fileId);
-    if(String(m.version)===String(cst.version)){cBusy=false;if(cst.dirty)return cPush();cst.lastSync=Date.now();cSave();return cUI('ok','Drive al día · '+hhmm())}
+    if(tagOf(m)===cst.version){cBusy=false;if(cst.dirty)return cPush();cst.lastSync=Date.now();cSave();return cUI('ok','Drive al día · '+hhmm())}
     cUI('busy');
     const txt=await dGet(cst.fileId);let d;
-    try{d=await openBox(txt,cKey.key)}catch(e){if(e&&e.name==='OperationError'){cBusy=false;return cKeyChanged(txt,m.version)}throw e}
+    try{d=await openBox(txt,cKey.key)}catch(e){if(e&&e.name==='OperationError'){cBusy=false;return cKeyChanged(txt,tagOf(m))}throw e}
     cBusy=false;
-    if(!cst.dirty||d.updatedAt===S.updatedAt||sameData(d,S))return cAdopt(mergeLog(d,S),m.version,true);
-    return cConflict(d,m.version);
+    const tag=tagOf(m),base=await baseGet();
+    if(base){
+      const {data:mg,conf,ren}=mergeData(base,S,d);
+      if(dataEq(mg,d)&&!ren.length)return cAdopt(mergeLog(d,S),tag,true);
+      const had=cst.dirty;mg.updatedAt=Date.now();S=mg;localSave();applyTheme();recompute();snapIds();
+      if(ME)ME=S.users.find(u=>u.id===ME.id)||null;checkSession();render();
+      cst.version=tag;cst.base=d.updatedAt;cst.dirty=true;cSave();await baseSet(d);
+      if(conf.length)logA('Sincronización','cambios simultáneos en el mismo registro; se conservó el más reciente ('+conf.length+')');
+      if(ren.length){const t=ren.map(([k,o,n])=>docLabel(k,o)+' → '+docLabel(k,n)).join(', ');logA('Renumerado al sincronizar',t);toast('Otro usuario usó el mismo número al mismo tiempo. Se renumeró: '+t)}
+      else if(!dataEq(mg,base))toast(had?'Se juntaron tus cambios con los de otro usuario':'Datos actualizados desde Google Drive');
+      return cPush();
+    }
+    if(!cst.dirty||d.updatedAt===S.updatedAt)return cAdopt(mergeLog(d,S),tag,true);
+    /* Drive sigue igual a lo último que este equipo vio o subió: no hubo cambios de otro equipo, se suben los de aquí */
+    if(d.updatedAt===cst.base||sameData(d,S)||(cst.base==null&&d.updatedAt<=S.updatedAt)){cst.version=tag;cst.base=d.updatedAt;cSave();mergeLog(S,d);return cPush()}
+    return cConflict(d,tag);
   }catch(e){cFail(e)}
   cBusy=false;
 }
@@ -4673,12 +4690,12 @@ function mergeLog(d,l){try{const k=e=>e.ts+'|'+e.a+'|'+e.d,seen=new Set(d.log.ma
 window.addEventListener('storage',e=>{
   if(!CL)return;
   if(e.key===CLK){try{const n=JSON.parse(e.newValue||'{}')||{};if(n.fileId!==cst.fileId&&!n.fileId){location.reload();return}cst=n;cUI(cst.dirty?'pend':'ok')}catch(err){}return}
-  if(e.key===KEY&&e.newValue){try{const d=norm(JSON.parse(e.newValue));if(d.updatedAt>=(S.updatedAt||0)){S=d;applyTheme();recompute();if(ME)ME=S.users.find(u=>u.id===ME.id)||null;checkSession();render()}}catch(err){}}
+  if(e.key===KEY&&e.newValue){try{const d=norm(JSON.parse(e.newValue));if(d.updatedAt>=(S.updatedAt||0)){S=d;snapIds();applyTheme();recompute();if(ME)ME=S.users.find(u=>u.id===ME.id)||null;checkSession();render()}}catch(err){}}
 });
 function cAdopt(d,ver,notify){
   const changed=d.updatedAt!==S.updatedAt;
   const keepUsers=!d.users.length&&S.users.length?S.users:null;if(keepUsers)d.users=keepUsers;
-  S=d;localSave();cst.version=String(ver);cst.dirty=!!keepUsers;cst.lastSync=Date.now();cSave();
+  S=d;localSave();cst.version=String(ver);cst.base=d.updatedAt;cst.dirty=!!keepUsers;cst.lastSync=Date.now();cSave();baseSet(d);snapIds();
   applyTheme();recompute();
   if(ME)ME=S.users.find(u=>u.id===ME.id)||null;
   if(!ME&&hasUsers())try{sessionStorage.removeItem(SESS)}catch(e){}
@@ -4693,7 +4710,7 @@ function cConflict(d,ver){
    <div class="bk"><button class="btn" id="cc-bk">Primero, descargar respaldo de este equipo</button><button class="btn pri" id="cc-drive">Usar los datos de Google Drive</button><button class="btn" id="cc-local">Conservar los de este equipo y subirlos</button></div>`,()=>{
     $('#cc-bk').onclick=()=>saveFile('Respaldo_ERP_CentralAA_'+today()+'_este_equipo.json',JSON.stringify(S,null,1));
     $('#cc-drive').onclick=()=>{cAsk=false;closeModal();cAdopt(d,ver,true)};
-    $('#cc-local').onclick=()=>{cAsk=false;closeModal();cst.version=String(ver);cst.dirty=true;cSave();logA('Sincronización','se conservaron los datos de este equipo');cPush()};
+    $('#cc-local').onclick=()=>{cAsk=false;closeModal();cst.version=String(ver);cst.base=d.updatedAt;cst.dirty=true;cSave();logA('Sincronización','se conservaron los datos de este equipo');cPush()};
   });
   const x=$('#modal');const obs=new MutationObserver(()=>{if(x.hidden){cAsk=false;obs.disconnect()}});obs.observe(x,{attributes:true,attributeFilter:['hidden']});
 }
@@ -4742,7 +4759,7 @@ async function cConnect(){
   let f=null;
   if(cst.fileId){try{f=await dMeta(cst.fileId)}catch(e){if(e.code!=='nf')throw e;cst.fileId=null}}
   if(!f)f=await dFind();
-  if(f){cst.fileId=f.id;cSave();const txt=await dGet(f.id);return cUnlock(txt,f.version)}
+  if(f){cst.fileId=f.id;cSave();const txt=await dGet(f.id);return cUnlock(txt,tagOf(f))}
   return cCreate();
 }
 const localHasData=()=>S.products.length+S.sales.length+S.purchases.length+S.clients.length+S.svcQuotes.length+S.expenses.length>0;
@@ -4787,7 +4804,7 @@ function cDataStep(){
 }
 function cAdminStep(){
   const done=async()=>{
-    try{gate(true,'busy');const r=await dCreate(await seal(S));cst.fileId=r.id;cst.version=String(r.version);cst.dirty=false;cst.lastSync=Date.now();cSave();
+    try{gate(true,'busy');const r=await dCreate(await seal(S));cst.fileId=r.id;cst.version=tagOf(r);cst.base=S.updatedAt;cst.dirty=false;await baseSet(S);snapIds();cst.lastSync=Date.now();cSave();
       await kPut(Object.assign({fileId:r.id},cKey));logA('Sincronización creada',cst.email||'');localSave();gate(false);recompute();checkSession();render();cUI('ok');toast('¡Listo! Tus datos ya se guardan cifrados en Google Drive.')}
     catch(e){gate(true);$('#cg-msg').textContent='No se pudo crear el archivo en Drive: '+(e.message||'error')}
   };
@@ -4826,11 +4843,11 @@ function cChangePass(){
       if(bad)return m.textContent=bad;if(p!==f.p2.value)return m.textContent='Las claves nuevas no coinciden.';
       const w=lkWait();if(w)return m.textContent='Demasiados intentos. Espera '+Math.ceil(w/1000)+' s.';
       const b=$('#cpw-go');b.disabled=true;b.textContent='Cambiando…';
-      try{await gToken(true);const meta=await dMeta(cst.fileId);if(String(meta.version)!==String(cst.version))throw cErr('ver','Primero sincroniza: hay cambios de otro equipo en Drive.');
+      try{await gToken(true);const meta=await dMeta(cst.fileId);if(tagOf(meta)!==cst.version)throw cErr('ver','Primero sincroniza: hay cambios de otro equipo en Drive.');
         const txt=await dGet(cst.fileId),h=boxHdr(txt);await openBox(txt,await kDerive(f.o.value,h.salt,h.iter));lkOk();
         const salt=crypto.getRandomValues(new Uint8Array(16)),nk={key:await kDerive(p,salt,KDF_ITER),salt,iter:KDF_ITER};
         logA('Clave de la empresa cambiada','');S.updatedAt=Date.now();localSave();
-        const r=await dUpdate(cst.fileId,await seal(S,nk));cKey=nk;await kPut(Object.assign({fileId:cst.fileId},nk));cst.version=String(r.version);cst.dirty=false;cst.lastSync=Date.now();cSave();
+        const r=await dUpdate(cst.fileId,await seal(S,nk));cKey=nk;await kPut(Object.assign({fileId:cst.fileId},nk));cst.version=tagOf(r);cst.base=S.updatedAt;await baseSet(S);cst.dirty=false;cst.lastSync=Date.now();cSave();
         closeModal();cUI('ok');toast('Clave de la empresa cambiada')}
       catch(err){if(err&&err.name==='OperationError')lkFail();b.disabled=false;b.textContent='Cambiar clave';m.textContent=err&&err.name==='OperationError'?'La clave actual no es correcta.':(err.message||'No se pudo cambiar')}});
   });
@@ -4840,7 +4857,7 @@ async function cForget(wipe){
   if(!await ask(wipe?'Se desconectará Google Drive y se BORRARÁN todos los datos del ERP guardados en este equipo. Los datos en Google Drive no se tocan. Úsalo si el equipo se pierde, se vende o es prestado.':'Se desconectará Google Drive en este equipo. Para volver a usarlo pedirá la cuenta de Google y la clave de la empresa.',wipe?'Desconectar y borrar':'Desconectar',true))return;
   logA(wipe?'Equipo desconectado y borrado':'Equipo desconectado',cst.email||'');localSave();
   try{if(gTok&&window.google)google.accounts.oauth2.revoke(gTok,()=>{})}catch(e){}
-  gTok=null;cKey=null;await kPut(null);const cid=cst.clientId;cst={};if(cid)cst.clientId=cid;cSave();
+  gTok=null;cKey=null;await kPut(null);try{const db=await kdb();db.transaction('k','readwrite').objectStore('k').delete('base')}catch(e){}const cid=cst.clientId;cst={};if(cid)cst.clientId=cid;cSave();
   if(wipe){try{localStorage.removeItem(KEY);sessionStorage.clear()}catch(e){}location.reload();return}
   ME=null;try{sessionStorage.removeItem(SESS)}catch(e){}cUI('setup');gate(true);
 }
@@ -4849,11 +4866,78 @@ async function cAfterLogin(){
   try{await gToken(true);cLastPull=0;await cPull(true)}catch(e){if(e.code==='closed'||e.code==='popup')cUI(cst.dirty?'auth':'err','Toca «Reconectar Drive» para sincronizar');else cFail(e)}
 }
 
+/* --- fusión automática registro por registro (varios usuarios a la vez) --- */
+const COLLS=['products','clients','suppliers','warehouses','accounts','purchases','sales','quotes','svcQuotes','returns','orders','transfers','adjust','expenses','cashMoves','users'];
+const NUMC={q:'quotes',sv:'svcQuotes',s:'sales',n:'returns',p:'purchases',g:'expenses',a:'adjust',t:'transfers',c:'cashMoves'};
+const isPlain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const stab=x=>JSON.stringify(x,function(k,v){return isPlain(v)?Object.keys(v).sort().reduce((o,kk)=>(o[kk]=v[kk],o),{}):v});
+const same=(a,b)=>a===b||(a!==undefined&&b!==undefined&&stab(a)===stab(b));
+const isIdArr=(l,r)=>Array.isArray(l)&&Array.isArray(r)&&l.length+r.length>0&&l.concat(r).every(x=>isPlain(x)&&x.id!=null);
+function m3(b,l,r,path,cx){
+  if(same(l,r))return l;if(same(b,l))return r;if(same(b,r))return l;
+  if(isPlain(l)&&isPlain(r)){const bb=isPlain(b)?b:{},o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const v=m3(bb[k],l[k],r[k],path+'.'+k,cx);if(v!==undefined)o[k]=v});return o}
+  if(isIdArr(l,r)){
+    const B=new Map((Array.isArray(b)?b:[]).filter(isPlain).map(x=>[x.id,x])),L=new Map(l.map(x=>[x.id,x])),R=new Map(r.map(x=>[x.id,x])),out=[];
+    [...r.map(x=>x.id),...l.filter(x=>!R.has(x.id)).map(x=>x.id)].forEach(id=>{const lv=L.get(id),rv=R.get(id),bv=B.get(id);
+      if(lv&&rv)out.push(m3(bv,lv,rv,path+'#'+id,cx));
+      else if(lv){if(!(bv&&same(bv,lv)))out.push(lv)}   /* solo aquí: nuevo aquí, o el otro lo borró sin que aquí se tocara */
+      else if(rv){if(!(bv&&same(bv,rv)))out.push(rv)}});
+    return out;
+  }
+  if(l===undefined)return same(b,r)?undefined:r;if(r===undefined)return same(b,l)?undefined:l;
+  cx.conf.push(path);return cx.newer==='l'?l:r;
+}
+function mergeData(b,l,r){
+  b=b||{};const cx={conf:[],newer:(l.updatedAt||0)>=(r.updatedAt||0)?'l':'r'},out={},tomb={};
+  new Set([...Object.keys(l.tomb||{}),...Object.keys(r.tomb||{})]).forEach(k=>{tomb[k]=Object.assign({},(r.tomb||{})[k],(l.tomb||{})[k])});
+  new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{
+    if(['log','updatedAt','tomb','seq'].includes(k))return;
+    if(COLLS.includes(k)){
+      const T=tomb[k]||{},B=new Map((b[k]||[]).map(x=>[x.id,x])),L=new Map((l[k]||[]).map(x=>[x.id,x])),R=new Map((r[k]||[]).map(x=>[x.id,x])),res=[];
+      [...(r[k]||[]).map(x=>x.id),...(l[k]||[]).filter(x=>!R.has(x.id)).map(x=>x.id)].forEach(id=>{if(T[id])return;const lv=L.get(id),rv=R.get(id);res.push(lv&&rv?m3(B.get(id),lv,rv,k+':'+id,cx):(lv||rv))});
+      out[k]=res;
+    }else{const v=m3(b[k],l[k],r[k],k,cx);if(v!==undefined)out[k]=v}
+  });
+  const cut=Date.now()-180*864e5;Object.keys(tomb).forEach(k=>{Object.keys(tomb[k]).forEach(id=>{if(tomb[k][id]<cut)delete tomb[k][id]})});
+  out.tomb=tomb;out.seq=Object.assign({},r.seq);Object.entries(l.seq||{}).forEach(([k,v])=>{out.seq[k]=Math.max(+out.seq[k]||0,+v||0)});
+  out.log=(l.log||[]).slice();out.updatedAt=Math.max(l.updatedAt||0,r.updatedAt||0);mergeLog(out,r);
+  /* números repetidos (dos usuarios crearon un documento a la vez): se renumera el creado en este equipo */
+  const ren=[],B0=id=>c=>(b[c]||[]).some(x=>x.id===id),RR=(c,id)=>(r[c]||[]).some(x=>x.id===id);
+  Object.entries(NUMC).forEach(([key,c])=>{const arr=out[c];if(!Array.isArray(arr))return;const by={};arr.forEach(x=>{if(x.num!=null)(by[x.num]=by[x.num]||[]).push(x)});
+    let mx=Math.max(+out.seq[key]||0,...arr.map(x=>+x.num||0));
+    Object.values(by).filter(g=>g.length>1).forEach(g=>{g.filter(x=>!RR(c,x.id)&&!B0(x.id)(c)).forEach(x=>{const old=x.num;x.num=++mx;ren.push([key,old,x.num])})});
+    out.seq[key]=mx;});
+  return{data:norm(out),conf:cx.conf,ren};
+}
+const dataEq=(a,b)=>same(Object.assign({},a,{log:[],updatedAt:0}),Object.assign({},b,{log:[],updatedAt:0}));
+async function baseSet(x){try{const db=await kdb();await new Promise((res,rej)=>{const t=db.transaction('k','readwrite');t.objectStore('k').put(typeof x==='string'?x:JSON.stringify(x),'base');t.oncomplete=res;t.onerror=()=>rej(t.error)})}catch(e){}}
+async function baseGet(){try{const db=await kdb();const v=await new Promise(res=>{const q=db.transaction('k').objectStore('k').get('base');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)});return v?JSON.parse(v):null}catch(e){return null}}
+/* registros borrados: se anotan para que la fusión no los "resucite" desde otro equipo */
+let idSnap=null;
+const snapIds=()=>{idSnap={};COLLS.forEach(c=>{idSnap[c]=new Set((S[c]||[]).map(x=>x.id))})};
+function tombTrack(){if(!idSnap)return snapIds();const now=Date.now();COLLS.forEach(c=>{const cur=new Set((S[c]||[]).map(x=>x.id));(idSnap[c]||new Set()).forEach(id=>{if(!cur.has(id)){(S.tomb[c]=S.tomb[c]||{})[id]=now}})});snapIds()}
+const docLabel=(key,num)=>{const q=(typeof SEQS!=='undefined'?SEQS:[]).find(x=>x[0]===key);return q?q[2]+pad(num,q[3]):'#'+num};
+/* --- una sola ventana activa por equipo --- */
+let tabOn=true;const tabId=uid(),tabCh=CL&&'BroadcastChannel' in window?new BroadcastChannel('centralaa-erp-tabs'):null;
+function tabBlock(){
+  if(!tabOn)return;tabOn=false;clearTimeout(cTimer);
+  let o=$('#tabblock');if(!o){o=document.createElement('div');o.id='tabblock';o.className='modal';o.style.zIndex='90';o.style.background='var(--band)';
+    o.innerHTML='<div class="mbox" style="width:min(440px,100%)"><div class="mhead"><h3>El ERP está abierto en otra ventana</h3></div><p style="margin:0 0 14px">Para que no se crucen los cambios, el ERP se usa en una sola ventana o pestaña a la vez en este equipo. Esta ventana quedó en pausa.</p><button class="btn pri" id="tab-take" style="width:100%">Usar el ERP en esta ventana</button><p class="note" style="margin:10px 0 0">La otra ventana quedará en pausa. Tus datos no se pierden.</p></div>';
+    document.body.appendChild(o);$('#tab-take').onclick=()=>{tabCh.postMessage({t:'take',id:tabId});location.reload()}}
+  o.hidden=false;
+}
+if(tabCh){
+  tabCh.onmessage=e=>{const m=e.data||{};if(m.id===tabId)return;
+    if(m.t==='hello'&&tabOn)tabCh.postMessage({t:'here',id:tabId});
+    else if(m.t==='here'||m.t==='take')tabBlock();};
+  tabCh.postMessage({t:'hello',id:tabId});
+}
 /* --- arranque, eventos y app instalable --- */
 async function cInit(){
   document.body.classList.add('cloud');
   const b=$('#fsBtn');b.dataset.act='cl-main';
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+  snapIds();
   const k=await kGet();
   if(k&&k.fileId&&k.fileId===cst.fileId)cKey={key:k.key,salt:k.salt,iter:k.iter};
   if(!cst.fileId||!cKey){cUI('setup');gate(true);return}
@@ -4868,6 +4952,8 @@ if(CL){
     if(a==='cl-forget')return cForget(false);
     if(a==='cl-wipe')return cForget(true);
   });
+  /* tras recargar la página con la sesión abierta: el primer toque reconecta con Google (el navegador solo permite abrir esa ventana tras un toque) */
+  let firstTap=true;window.addEventListener('pointerdown',e=>{if(!firstTap||gTok||!ME||!cst.fileId||!cKey||!tabOn||!navigator.onLine)return;if(e.target.closest('#login,#cgate,#modal,#tabblock'))return;firstTap=false;cAfterLogin()},true);
   window.addEventListener('online',()=>{if(cst.dirty)cPush();else cPull(true)});
   window.addEventListener('offline',()=>cUI('off'));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ME&&gTok)cPull()});
