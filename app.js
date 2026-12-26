@@ -4117,8 +4117,8 @@ function pdfSvc(q,note){
   if(y+R.length*6.5>H-16){d.addPage();y=20}
   R.forEach(([k,v],i)=>{const last=i===R.length-1;d.setFont('helvetica',last?'bold':'normal');d.setFontSize(last?12:10);d.text(k,W-64,y);d.text(nf.format(v),W-14,y,{align:'right'});y+=6.5});
   y=pdfBox(d,y+3,note);d.setFont('helvetica','normal');d.setFontSize(9);d.setTextColor(90);
-  const fine=[!q.igv?'Precios expresados en soles. El servicio no está afecto a IGV.':inc?'Precios expresados en soles. Los precios unitarios e importes incluyen IGV (18%).':'Precios expresados en soles. Los precios unitarios no incluyen IGV; el total sí lo incluye.',S.settings.company.bank?'Cuenta para depósitos: '+S.settings.company.bank:''].filter(Boolean);
-  if(y+fine.length*4.2>H-14){d.addPage();y=20}d.text(fine,14,y);
+  const fine=[!q.igv?'Precios expresados en soles. El servicio no está afecto a IGV.':inc?'Precios expresados en soles. Los precios unitarios e importes incluyen IGV (18%).':'Precios expresados en soles. Los precios unitarios no incluyen IGV; el total sí lo incluye.',...bankLines()];
+  pdfFine(d,fine,y);
   pdfFoot(d);saveFile('Cotizacion_servicio_'+svNo(q)+'_'+(c.name||'').replace(/[^\p{L}\p{N}]+/gu,'_').slice(0,30)+'.pdf',d.output('blob'));
 }
 const svData=()=>svList().map(x=>{const t=svTot(x);return{'N°':svNo(x),Fecha:fd(x.date),Cliente:x.client.name,'RUC/DNI':x.client.doc,Tipo:x.cat,Servicio:x.title,Partidas:x.lines.length,'Valor de venta S/':t.vv,'IGV S/':t.igv,'Total S/':t.tot,Estado:(SVST[x.status]||SVST.pend)[0],'Plazo de ejecución':x.exec,'Forma de pago':x.pay}});
@@ -4220,7 +4220,7 @@ RENDER.config=function(){
   const co=S.settings.company,st=S.settings;
   $('#cf-company').innerHTML=`<label class="span2">Razón social<input id="co-name" value="${esc(co.name)}"></label><label>RUC<input id="co-ruc" value="${esc(co.ruc)}"></label>
    <label class="span2">Dirección<input id="co-address" value="${esc(co.address)}"></label><label>Teléfono<input id="co-phone" value="${esc(co.phone)}"></label><label>Correo<input id="co-email" value="${esc(co.email)}"></label>
-   <label class="span2">Cuenta bancaria para depósitos (sale en proformas y recordatorios)<input id="co-bank" value="${esc(co.bank)}" placeholder="Ej. BCP Soles 191-XXXXXXXX-0-XX · CCI 002-191-..."></label>`;
+   <label class="span2">Cuentas bancarias para depósitos (salen en proformas, cotizaciones y recordatorios). Usa Enter para poner cada cuenta en su línea.<textarea id="co-bank" rows="4" style="min-height:96px" placeholder="BCP Soles 191-XXXXXXXX-0-XX · CCI 002-191-XXXXXXXXXXXX-XX&#10;Interbank Soles 200-XXXXXXXXXX · CCI 003-200-XXXXXXXXXXXX-XX&#10;Yape / Plin: 9XX XXX XXX">${esc(co.bank)}</textarea></label>`;
   $('#cf-params').innerHTML=`<label>Margen mínimo de venta (%)<input id="pa-mm" type="number" min="0" step="0.5" value="${st.minMargin}"></label>
    <label>Tasa de retención del IGV (%)<input id="pa-rr" type="number" min="0" step="0.1" value="${st.retRate}"></label>
    <label>Retener solo si el comprobante supera (S/)<input id="pa-rm" type="number" min="0" step="1" value="${st.retMin}"></label>
@@ -4342,6 +4342,9 @@ async function imFile(file){
 }
 
 /* ---------- documentos PDF ---------- */
+/* líneas de cuentas bancarias y letra pequeña con salto de línea */
+const bankLines=()=>{const b=String(S.settings.company.bank||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);return !b.length?[]:b.length===1?['Cuenta para depósitos: '+b[0]]:['Cuentas para depósitos:',...b.map(x=>'   '+x)]};
+function pdfFine(d,arr,y){const W=d.internal.pageSize.getWidth(),H=d.internal.pageSize.getHeight(),L=arr.filter(Boolean).flatMap(t=>d.splitTextToSize(pdfClean(t),W-28));if(!L.length)return y;if(y+L.length*4.2>H-14){d.addPage();y=20}d.text(L,14,y);return y+L.length*4.2}
 /* ---------- cuadro de texto libre en los PDF ---------- */
 const PDF_KINDS={cot:'Cotización',svc:'Cotización de servicio',prof:'Proforma de venta',guia:'Guía de despacho',nc:'Nota de crédito',stmt:'Estado de cuenta',rep:'Reportes (kardex, gastos, caja, cobranzas, pagos y resultados)'};
 const pdfNoteDef=k=>{const n=(S.settings.pdfNotes||{})[k]||{};return{title:n.title||'Observaciones',text:n.text||''}};
@@ -4422,9 +4425,9 @@ function pdfDoc(kind,o,note){
     y=pdfBox(d,y+3,note);d.setFont('helvetica','normal');d.setFontSize(9);d.setTextColor(90);
     const notes=isNC?['Documento interno de control. La nota de crédito electrónica se emite en el sistema de SUNAT.',o.restock?'Mercadería reingresada al almacén.':'']:
       [inc?'Precios expresados en soles. Los precios unitarios e importes incluyen IGV (18%).':'Precios expresados en soles. Los precios unitarios no incluyen IGV; el total sí lo incluye.',isPed?'Confirmamos la recepción de su pedido. Las entregas parciales se descontarán de este documento.':'Proforma referencial sujeta a disponibilidad de stock al momento de la orden.'];
-    if(!isNC&&S.settings.company.bank)notes.push('Cuenta para depósitos: '+S.settings.company.bank);
+    if(!isNC)notes.push(...bankLines());
     if(!isNC&&kind!=='cot'&&o.ret)notes.push('Retención IGV ('+S.settings.retRate+'%): S/ '+nf.format(o.ret)+' · Neto a pagar: S/ '+nf.format(sTot(o).tot-o.ret));
-    const nl=notes.filter(Boolean),H0=d.internal.pageSize.getHeight();if(y+nl.length*4.2>H0-14){d.addPage();y=20}d.text(nl,14,y);
+    pdfFine(d,notes,y);
   }else{
     y=pdfBox(d,y,note);if(y+30>d.internal.pageSize.getHeight()-14){d.addPage();y=20}y+=18;const cols=[14,79,144];['Despachado por','Transportista','Recibido conforme'].forEach((k,i)=>{d.line(cols[i],y,cols[i]+52,y);d.setFontSize(9);d.text(k,cols[i],y+5);d.text('Nombre / DNI / firma',cols[i],y+10)});
   }
@@ -4446,7 +4449,7 @@ function pdfStatement(c,note){
   const pays=L.flatMap(s=>s.payments.map(p=>({s,p}))).sort((a,b)=>b.p.date.localeCompare(a.p.date)).slice(0,15);
   if(pays.length){d.setFont('helvetica','bold');d.text('Últimos pagos recibidos',14,y);d.autoTable({startY:y+3,head:[['Fecha','Documento','Monto S/','Nota']],body:pays.map(x=>[fd(x.p.date),sNo(x.s),nf.format(x.p.amount),x.p.note||'']),headStyles:head,styles:{fontSize:8.5,cellPadding:2},columnStyles:{2:{halign:'right'}},theme:'grid'});y=d.lastAutoTable.finalY+8}
   y=pdfBox(d,y,note);if(y+10>d.internal.pageSize.getHeight()-14){d.addPage();y=20}d.setFont('helvetica','normal');d.setFontSize(9);d.setTextColor(90);
-  d.text(['Montos en soles con IGV. El saldo ya descuenta retenciones del IGV y notas de crédito.',S.settings.company.bank?'Cuenta para depósitos: '+S.settings.company.bank:''].filter(Boolean),14,y);
+  pdfFine(d,['Montos en soles con IGV. El saldo ya descuenta retenciones del IGV y notas de crédito.',...bankLines()],y);
   pdfFoot(d);saveFile('Estado_de_cuenta_'+c.name.replace(/[^\p{L}\p{N}]+/gu,'_').slice(0,40)+'_'+today()+'.pdf',d.output('blob'));
 }
 function pdfLabels(items,kind){
@@ -5079,7 +5082,7 @@ document.addEventListener('click',async e=>{
   if(a==='rp-xlsx')return rpXlsx();
   if(a==='rp-pdf')return pdfAsk('rep',null,n=>pdfPL(n));
   /* configuración */
-  if(a==='cf-save-co'){const co=S.settings.company;['name','ruc','address','phone','email','bank'].forEach(f=>co[f]=$('#co-'+f).value.trim());logA('Datos de empresa','actualizados');commit();return toast('Datos de la empresa guardados')}
+  if(a==='cf-save-co'){const co=S.settings.company;['name','ruc','address','phone','email','bank'].forEach(f=>co[f]=$('#co-'+f).value.replace(/[ \t]+$/gm,'').trim());logA('Datos de empresa','actualizados');commit();return toast('Datos de la empresa guardados')}
   if(a==='cf-save-par'){Object.assign(S.settings,{minMargin:Math.max(0,num($('#pa-mm').value)),retRate:Math.max(0,num($('#pa-rr').value)),retMin:Math.max(0,num($('#pa-rm').value)),defWh:$('#pa-wh').value,pdfLogo:$('#pa-logo').checked,pdfWm:$('#pa-wm').checked,pdfDeco:$('#pa-deco').checked,lockMin:+$('#pa-lock').value||0});logA('Parámetros','margen '+S.settings.minMargin+' %, retención '+S.settings.retRate+' % > S/ '+S.settings.retMin);commit();return toast('Parámetros guardados')}
   if(a==='wh-add'){const n=$('#wh-new').value.trim();if(!n)return toast('Escribe el nombre del almacén');S.warehouses.push({id:uid(),name:n});logA('Almacén creado',n);commit();return toast('Almacén creado: ahora verás opciones de almacén y traslados')}
   if(a==='wh-ren'){const w=S.warehouses.find(x=>x.id===id);openModal('Renombrar almacén',`<form id="whf" class="fgrid"><label class="span2">Nombre<input name="n" value="${esc(w.name)}" required></label><div class="span2 actions"><button type="button" class="btn" data-act="m-close">Cancelar</button><button class="btn pri">Guardar</button></div></form>`,()=>$('#whf').addEventListener('submit',ev=>{ev.preventDefault();w.name=ev.target.n.value.trim();closeModal();commit()}));return}
