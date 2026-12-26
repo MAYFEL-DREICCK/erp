@@ -4867,8 +4867,10 @@ if(CL){
     navigator.serviceWorker.register('sw.js').then(reg=>{
       const ask2=w=>{const t=$('#toast');t.innerHTML='Hay una versión nueva del ERP. <button class="btn sm" id="sw-up" style="margin-left:8px">Actualizar</button>';t.hidden=false;clearTimeout(tT);
         $('#sw-up').onclick=()=>{if(cst.dirty&&!navigator.onLine)return toast('Primero conéctate a internet para subir tus cambios');w.postMessage('skip')}};
-      if(reg.waiting&&navigator.serviceWorker.controller)ask2(reg.waiting);
-      reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)ask2(w)})});
+      const fresh=()=>!cst.fileId;/* equipo aún sin conectar: no hay datos que cuidar, se actualiza solo */
+      const got=w=>{if(fresh())w.postMessage('skip');else ask2(w)};
+      if(reg.waiting&&navigator.serviceWorker.controller)got(reg.waiting);
+      reg.addEventListener('updatefound',()=>{const w=reg.installing;w&&w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)got(w)})});
       setInterval(()=>reg.update().catch(()=>{}),3600000);
     }).catch(()=>{});
     let rl=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!rl){rl=true;location.reload()}});
