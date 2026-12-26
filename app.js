@@ -4634,6 +4634,7 @@ async function cPush(){
   if(!CL||!cst.fileId||!cKey||cAsk)return;
   if(!navigator.onLine)return cUI('off');
   if(cBusy){cAgain=true;return}
+  try{const n=JSON.parse(localStorage.getItem(CLK)||'{}');if(n.version&&n.fileId===cst.fileId)cst.version=n.version}catch(e){}
   if(!cst.dirty)return;
   cBusy=true;
   try{
@@ -4659,11 +4660,21 @@ async function cPull(force){
     const txt=await dGet(cst.fileId);let d;
     try{d=await openBox(txt,cKey.key)}catch(e){if(e&&e.name==='OperationError'){cBusy=false;return cKeyChanged(txt,m.version)}throw e}
     cBusy=false;
-    if(!cst.dirty||d.updatedAt===S.updatedAt)return cAdopt(d,m.version,true);
+    if(!cst.dirty||d.updatedAt===S.updatedAt||sameData(d,S))return cAdopt(mergeLog(d,S),m.version,true);
     return cConflict(d,m.version);
   }catch(e){cFail(e)}
   cBusy=false;
 }
+/* mismos datos aunque la hora sea distinta: no es un conflicto real */
+const dataKey=x=>JSON.stringify(Object.assign({},x,{updatedAt:0,log:[]}));
+const sameData=(a,b)=>{try{return dataKey(a)===dataKey(b)}catch(e){return false}};
+function mergeLog(d,l){try{const k=e=>e.ts+'|'+e.a+'|'+e.d,seen=new Set(d.log.map(k));l.log.forEach(e=>{if(!seen.has(k(e)))d.log.push(e)});d.log.sort((x,y)=>x.ts-y.ts);if(d.log.length>3000)d.log.splice(0,d.log.length-3000)}catch(e){}return d}
+/* varias ventanas o pestañas del ERP abiertas en el mismo equipo: se mantienen iguales */
+window.addEventListener('storage',e=>{
+  if(!CL)return;
+  if(e.key===CLK){try{const n=JSON.parse(e.newValue||'{}')||{};if(n.fileId!==cst.fileId&&!n.fileId){location.reload();return}cst=n;cUI(cst.dirty?'pend':'ok')}catch(err){}return}
+  if(e.key===KEY&&e.newValue){try{const d=norm(JSON.parse(e.newValue));if(d.updatedAt>=(S.updatedAt||0)){S=d;applyTheme();recompute();if(ME)ME=S.users.find(u=>u.id===ME.id)||null;checkSession();render()}}catch(err){}}
+});
 function cAdopt(d,ver,notify){
   const changed=d.updatedAt!==S.updatedAt;
   const keepUsers=!d.users.length&&S.users.length?S.users:null;if(keepUsers)d.users=keepUsers;
@@ -4741,7 +4752,7 @@ function cUnlock(txt,ver){
     const h=boxHdr(txt),key=await kDerive(pw,h.salt,h.iter),d=await openBox(txt,key);
     cKey={key,salt:h.salt,iter:h.iter};await kPut(Object.assign({fileId:cst.fileId},cKey));
     gate(false);logA('Equipo conectado',cst.email||'');
-    if(localHasData()&&d.updatedAt!==S.updatedAt&&S.updatedAt>0){cst.dirty=true;cSave();setTimeout(()=>cConflict(d,ver),50)}
+    if(localHasData()&&d.updatedAt!==S.updatedAt&&S.updatedAt>0&&!sameData(d,S)){cst.dirty=true;cSave();setTimeout(()=>cConflict(d,ver),50)}
     else{try{sessionStorage.removeItem(SESS)}catch(e){}ME=null;cAdopt(d,ver,false);toast('Equipo conectado. Ingresa con tu usuario y PIN.')}
   },()=>gate(true));
 }
