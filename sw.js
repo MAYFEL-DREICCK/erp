@@ -1,6 +1,6 @@
-/* ERP Central A&A · trabajador sin conexión · versión 1.0.0 (eacdc664cd) */
-const V='erp-1.0.0-eacdc664cd';
-const CORE=['./','./index.html','./app.js?v=2a731cf5ce','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/maskable-192.png','./icons/maskable-512.png','./icons/apple-touch-icon.png'];
+/* ERP Central A&A · trabajador sin conexión · versión 1.0.0 (e3192f7490) */
+const V='erp-1.0.0-e3192f7490';
+const CORE=['./','./index.html','./app.js?v=7c4ba67ff9','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/maskable-192.png','./icons/maskable-512.png','./icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('erp-')&&k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});

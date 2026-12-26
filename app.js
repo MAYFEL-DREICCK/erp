@@ -2799,18 +2799,7 @@ const DEF_CO=()=>({name:'CENTRAL A & A CORPORACIÓN SAC',ruc:'20613841505',addre
 const CLOUD_ON=!!window.__ERP_CLOUD;
 function seed(){
   if(CLOUD_ON)return{v:2,updatedAt:0,settings:Object.assign(DEF_SET(),{company:DEF_CO()}),products:[],clients:[],suppliers:[],prices:{},warehouses:[{id:'w1',name:'Almacén principal'}],accounts:DEF_ACC(),purchases:[],sales:[],quotes:[],svcQuotes:[],returns:[],orders:[],transfers:[],adjust:[],expenses:[],cashMoves:[],users:[],log:[],seq:{p:0,s:0,q:0,a:0,g:0,n:0,o:0,t:0,c:0,sv:0}};
-  const t=today(),p1=uid(),c1=uid(),s1=uid(),ts=Date.now();
-  return {v:2,updatedAt:0,settings:Object.assign(DEF_SET(),{company:DEF_CO()}),
-    products:[{id:p1,sku:'DP-DT115',name:'Mameluco Desechable Delta Plus DT115',brand:'Delta Plus',cat:'EPP / Trajes Desechables',unit:'Unidad',packName:'Caja',pack:50,cost:8.5,price:12,boxPrice:0,min:150,model:'',size:'',tiers:[],lots:false,barcode:''}],
-    clients:[{id:c1,doc:'',name:'Empresa Comunal Apu Llallawa de Fuerabamba',segment:'Corporativo minero',contact:'',phone:'',email:'',address:'',terms:30,ret:false}],
-    suppliers:[{id:s1,doc:'',name:'Delta Plus Perú',contact:'',phone:'',email:'',address:'',terms:0}],
-    prices:{[c1]:{[p1]:11.8}},
-    warehouses:[{id:'w1',name:'Almacén principal'}],
-    accounts:DEF_ACC(),
-    purchases:[{id:uid(),num:1,date:t,ts,supplierId:s1,supplier:'Delta Plus Perú',doc:'Entrada #001',warehouseId:'w1',terms:0,due:t,currency:'PEN',fx:1,
-      lines:[{productId:p1,qty:950,cost:8.5,costFx:8.5,lot:'',exp:''}],payments:[{id:uid(),date:t,amount:9528.5,fx:1,accountId:'a-banco',note:'Pago al contado'}]}],
-    sales:[],quotes:[],svcQuotes:[],returns:[],orders:[],transfers:[],adjust:[],expenses:[],cashMoves:[],users:[],log:[],
-    seq:{p:1,s:0,q:0,a:0,g:0,n:0,o:0,t:0,c:0,sv:0}};
+  return null;
 }
 function norm(d){
   if(!d||!Array.isArray(d.products))throw new Error('formato');
@@ -4235,7 +4224,7 @@ RENDER.config=function(){
    <div class="row" style="margin-top:10px"><input id="wh-new" placeholder="Nombre del nuevo almacén (ej. Almacén Challhuahuacho)" style="flex:1 1 260px;width:auto"><button class="btn" data-act="wh-add">+ Agregar almacén</button></div>`;
   $('#cf-users').innerHTML=`<p class="note" style="margin:0 0 10px">${hasUsers()?'El ERP pide usuario y PIN al abrir. Protección básica para el orden del equipo: no reemplaza la seguridad de una computadora con contraseña.':'Sin usuarios, cualquiera que abra el archivo tiene acceso total. Crea primero un administrador.'} Vendedor: ventas, cotizaciones, servicios, clientes y cobranzas, sin ver costos. Almacén: productos, compras y kardex físico.</p>
    ${hasUsers()?`<table class="t"><thead><tr><th>Usuario</th><th>Rol</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b>${ME&&ME.id===u.id?' <span class="badge b-ok">sesión actual</span>':''}</td><td>${esc((ROLES[u.role]||{}).label||u.role)}</td><td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="u-pin" data-id="${u.id}">Cambiar PIN</button><button class="btn sm del" data-act="u-del" data-id="${u.id}">Eliminar</button></div></td></tr>`).join('')}</tbody></table>`:''}
-   <div class="fgrid" style="margin-top:10px"><label>Nombre<input id="u-name" placeholder="Ej. Mariana"></label><label>Rol<select id="u-role">${hasUsers()?'<option value="admin">Administrador</option><option value="vendedor">Vendedor</option><option value="almacen">Almacén</option>':'<option value="admin">Administrador</option>'}</select></label><label>PIN (6 a 8 dígitos)<input id="u-pin" type="password" inputmode="numeric" autocomplete="new-password"></label><div class="row" style="align-self:end"><button class="btn pri" data-act="u-add">+ Agregar usuario</button></div></div>`;
+   <div class="fgrid" style="margin-top:10px"><label>Nombre<input id="u-name" placeholder="Ej. Ana Pérez"></label><label>Rol<select id="u-role">${hasUsers()?'<option value="admin">Administrador</option><option value="vendedor">Vendedor</option><option value="almacen">Almacén</option>':'<option value="admin">Administrador</option>'}</select></label><label>PIN (6 a 8 dígitos)<input id="u-pin" type="password" inputmode="numeric" autocomplete="new-password"></label><div class="row" style="align-self:end"><button class="btn pri" data-act="u-add">+ Agregar usuario</button></div></div>`;
   const ct=st.closedThrough;
   $('#cf-close').innerHTML=`<p style="margin:0 0 10px">${ct?`Cerrado hasta <b>${esc(monthLabel(ct))}</b>: no se pueden registrar, editar ni anular documentos con fecha hasta ese mes.`:'Ningún mes cerrado todavía.'}</p>
    <div class="row"><input type="month" id="cl-month" value="${esc(ct||ymd(new Date(new Date().getFullYear(),new Date().getMonth()-1,1)).slice(0,7))}" style="width:auto"><button class="btn pri" data-act="cl-close">Cerrar hasta este mes</button>${ct?'<button class="btn" data-act="cl-open">Reabrir el último mes cerrado</button>':''}</div>
@@ -4301,7 +4290,7 @@ async function seqSave(){
 /* importación desde Excel */
 const IMP={
   prod:{name:'Productos',cols:['SKU','Nombre','Marca','Categoría','Talla','SKU base (modelo)','Unidad','Empaque','Und por empaque','Costo sin IGV','Precio und sin IGV','Precio caja sin IGV','Stock mínimo','Código de barras','Controla lotes (Sí/No)','Stock inicial (und)'],
-    ex:['DP-DT115-M','Mameluco Delta Plus DT115 talla M','Delta Plus','EPP / Trajes Desechables','M','DP-DT115','Unidad','Caja',50,8.5,12,'',50,'','No',0]},
+    ex:['GUA-100-M','Guante de nitrilo talla M','Marca X','EPP / Manos','M','GUA-100','Unidad','Caja',100,1.2,2,'',200,'','No',0]},
   cli:{name:'Clientes',cols:['RUC/DNI','Razón social','Tipo de tarifa','Contacto','Teléfono','Correo','Dirección','Días de crédito','Agente de retención (Sí/No)'],ex:['20xxxxxxxxx','Empresa ejemplo SAC','Corporativo minero','Juan Pérez','987654321','compras@ejemplo.pe','Av. Ejemplo 123',30,'No']},
   sup:{name:'Proveedores',cols:['RUC/DNI','Razón social','Contacto','Teléfono','Correo','Dirección','Días de crédito'],ex:['20xxxxxxxxx','Proveedor ejemplo SAC','Ana Ruiz','912345678','ventas@proveedor.pe','Lima',0]},
   tar:{name:'Tarifas',cols:['RUC o razón social del cliente','SKU o SKU base','Precio und sin IGV'],ex:['Empresa ejemplo SAC','DP-DT115',11.8]}
@@ -4816,7 +4805,7 @@ function cAdminStep(){
 }
 function newAdminModal(then){
   openModal('Tu usuario administrador',`<form id="naf" class="fgrid"><p class="span2" style="margin:0">Por seguridad, el ERP pide usuario y PIN al abrir. Crea tu usuario administrador; después podrás crear usuarios para vendedores y almacén en Configuración.</p>
-    <label class="span2">Tu nombre<input name="n" required maxlength="40" placeholder="Ej. Mariana"></label>
+    <label class="span2">Tu nombre<input name="n" required maxlength="40" placeholder="Ej. Ana Pérez"></label>
     <label>PIN (6 a 8 dígitos)<input name="p" type="password" inputmode="numeric" autocomplete="new-password" required></label>
     <label>Repetir PIN<input name="p2" type="password" inputmode="numeric" autocomplete="new-password" required></label>
     <p class="note span2" id="naf-m" style="margin:0;color:var(--bad)"></p>
