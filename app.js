@@ -3088,8 +3088,8 @@ const whOpts=sel=>S.warehouses.map(w=>`<option value="${w.id}" ${w.id===sel?'sel
 
 /* ---------- usuarios, permisos y bitácora ---------- */
 const ROLES={admin:{label:'Administrador',views:null},
-  vendedor:{label:'Vendedor',views:['dashboard','productos','clientes','pedidos','salidas','servicios','cobranzas'],noCost:true,noAdm:true},
-  almacen:{label:'Almacén',views:['dashboard','productos','pedidos','entradas','kardex'],noCost:true,noAdm:true}};
+  vendedor:{label:'Vendedor',views:['dashboard','productos','clientes','salidas','servicios','cobranzas'],noCost:true,noAdm:true},
+  almacen:{label:'Almacén',views:['dashboard','productos','entradas','kardex'],noCost:true,noAdm:true}};
 const SESS='centralaa-erp-user';
 let ME=null;
 const hasUsers=()=>S.users.length>0;
@@ -3163,7 +3163,7 @@ function requireAdmin(why){
 }
 
 /* ---------- vistas ---------- */
-const VIEWS=['dashboard','productos','clientes','proveedores','pedidos','salidas','servicios','entradas','kardex','gastos','caja','cobranzas','pagos','reportes','config'];
+const VIEWS=['dashboard','productos','clientes','proveedores','salidas','servicios','entradas','kardex','gastos','caja','cobranzas','pagos','reportes','config'];
 let view='dashboard';
 function route(){
   const h=location.hash.slice(1);view=VIEWS.includes(h)?h:'dashboard';
@@ -3228,7 +3228,6 @@ RENDER.dashboard=function(){
     else if(d<=7)al.push(['warn',`Cobro: ${sNo(s)} de ${cname(s.clientId)} vence ${d===0?'hoy':'en '+d+' día(s)'}. Saldo ${money(bal(s))}.`])});
   if(isAdmin()||!hasUsers())PY.forEach(x=>{const d=dayDiff(t,x.due);if(d<0)al.push(['bad',`Pago: ${x.no} a ${x.party} vencido hace ${-d} día(s). Saldo ${curm(x.bal,x.cur)}.`]);else if(d<=7)al.push(['warn',`Pago: ${x.no} a ${x.party} vence ${d===0?'hoy':'en '+d+' día(s)'}. Saldo ${curm(x.bal,x.cur)}.`])});
   lotList().forEach(l=>{if(!l.exp||l.lot==='S/L')return;const d=dayDiff(t,l.exp);if(d<0)al.push(['bad',`Lote vencido: ${l.p.sku} lote ${l.lot} (${nfq.format(l.q)} und en ${whName(l.wh)}).`]);else if(d<=60)al.push(['warn',`Lote por vencer: ${l.p.sku} lote ${l.lot} vence ${fd(l.exp)} (${nfq.format(l.q)} und).`])});
-  live(S.orders).forEach(o=>{if(o.closed||!o.delivery)return;const st=ordStatus(o);if(st.code!=='done'&&o.delivery<t)al.push(['warn',`Pedido ${oNo(o)} de ${cname(o.clientId)} con entrega vencida (${fd(o.delivery)}); avance ${pct(st.pct)}.`])});
   if(!al.length)al.push(['ok','Sin alertas: stock sobre el mínimo y nada por vencer en los próximos 7 días.']);
   const st=sizeTable();$('#d-sizes').hidden=!st;$('#d-sizes').innerHTML=st?'<h3>Stock por talla</h3>'+st:'';
   $('#d-alerts').innerHTML=al.slice(0,40).map(([c,m])=>`<li class="${c}">${esc(m)}</li>`).join('');
@@ -3360,7 +3359,7 @@ function splitForm(p){
 function labelsForm(){
   const list=sorted(act());if(!list.length)return toast('No hay productos');
   openModal('Etiquetas con código de barras y QR',`<form id="lf" class="fgrid">
-   <p class="span2 note" style="margin:0">Cada etiqueta lleva el SKU (o el código del fabricante si lo registraste) como código de barras y QR. Al escanearla en Ventas, Compras o Pedidos se agrega el producto. Hoja A4 con 24 etiquetas de 70 × 37 mm.</p>
+   <p class="span2 note" style="margin:0">Cada etiqueta lleva el SKU (o el código del fabricante si lo registraste) como código de barras y QR. Al escanearla en Ventas o Compras se agrega el producto. Hoja A4 con 24 etiquetas de 70 × 37 mm.</p>
    <label>Contenido<select name="kind"><option value="both">Código de barras + QR</option><option value="bar">Solo código de barras</option><option value="qr">Solo QR</option></select></label>
    <label>Etiquetas por producto<input name="n" type="number" min="0" step="1" value="1"></label>
    <div class="span2" style="max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px"><table class="t"><thead><tr><th></th><th>Producto</th><th class="n">Cantidad</th></tr></thead><tbody>${list.map(p=>`<tr><td><input type="checkbox" class="lf-c" data-id="${p.id}" checked style="width:20px;min-height:20px"></td><td><b class="nw">${esc(p.sku)}</b><small>${esc(p.name)}</small></td><td class="n"><input class="w lf-n" data-id="${p.id}" type="number" min="0" step="1" value="1" style="width:80px"></td></tr>`).join('')}</tbody></table></div>
@@ -4233,7 +4232,7 @@ RENDER.config=function(){
   const usedWh=w=>C.rows.some(r=>r.wh===w.id);
   $('#cf-wh').innerHTML=`<table class="t"><thead><tr><th>Almacén</th><th class="n">Unidades en stock</th><th></th></tr></thead><tbody>${S.warehouses.map(w=>`<tr><td><b>${esc(w.name)}</b>${w.id===st.defWh?' <span class="badge b-cob">por defecto</span>':''}</td><td class="n">${nfq.format(S.products.reduce((a,p)=>a+whStock(p.id,w.id),0))}</td><td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="wh-ren" data-id="${w.id}">Renombrar</button>${!usedWh(w)&&S.warehouses.length>1?`<button class="btn sm del" data-act="wh-del" data-id="${w.id}">Eliminar</button>`:''}</div></td></tr>`).join('')}</tbody></table>
    <div class="row" style="margin-top:10px"><input id="wh-new" placeholder="Nombre del nuevo almacén (ej. Almacén Challhuahuacho)" style="flex:1 1 260px;width:auto"><button class="btn" data-act="wh-add">+ Agregar almacén</button></div>`;
-  $('#cf-users').innerHTML=`<p class="note" style="margin:0 0 10px">${hasUsers()?'El ERP pide usuario y PIN al abrir. Protección básica para el orden del equipo: no reemplaza la seguridad de una computadora con contraseña.':'Sin usuarios, cualquiera que abra el archivo tiene acceso total. Crea primero un administrador.'} Vendedor: ventas, pedidos, clientes y cobranzas, sin ver costos. Almacén: productos, pedidos, compras y kardex físico.</p>
+  $('#cf-users').innerHTML=`<p class="note" style="margin:0 0 10px">${hasUsers()?'El ERP pide usuario y PIN al abrir. Protección básica para el orden del equipo: no reemplaza la seguridad de una computadora con contraseña.':'Sin usuarios, cualquiera que abra el archivo tiene acceso total. Crea primero un administrador.'} Vendedor: ventas, cotizaciones, servicios, clientes y cobranzas, sin ver costos. Almacén: productos, compras y kardex físico.</p>
    ${hasUsers()?`<table class="t"><thead><tr><th>Usuario</th><th>Rol</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b>${ME&&ME.id===u.id?' <span class="badge b-ok">sesión actual</span>':''}</td><td>${esc((ROLES[u.role]||{}).label||u.role)}</td><td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="u-pin" data-id="${u.id}">Cambiar PIN</button><button class="btn sm del" data-act="u-del" data-id="${u.id}">Eliminar</button></div></td></tr>`).join('')}</tbody></table>`:''}
    <div class="fgrid" style="margin-top:10px"><label>Nombre<input id="u-name" placeholder="Ej. Mariana"></label><label>Rol<select id="u-role">${hasUsers()?'<option value="admin">Administrador</option><option value="vendedor">Vendedor</option><option value="almacen">Almacén</option>':'<option value="admin">Administrador</option>'}</select></label><label>PIN (6 a 8 dígitos)<input id="u-pin" type="password" inputmode="numeric" autocomplete="new-password"></label><div class="row" style="align-self:end"><button class="btn pri" data-act="u-add">+ Agregar usuario</button></div></div>`;
   const ct=st.closedThrough;
@@ -4269,7 +4268,7 @@ async function delUser(u){
   S.users=S.users.filter(x=>x!==u);logA('Usuario eliminado',u.name);if(ME&&ME.id===u.id){ME=null;try{sessionStorage.removeItem(SESS)}catch(e){}}commit();checkSession();
 }
 /* numeración de documentos */
-const SEQS=[['q','Cotizaciones','COT-',4,()=>S.quotes],['sv','Cotizaciones de servicio','CS-',4,()=>S.svcQuotes],['s','Ventas','S-',4,()=>S.sales],['o','Pedidos','PED-',4,()=>S.orders],['n','Notas de crédito','NC-',4,()=>S.returns],['p','Compras','E-',3,()=>S.purchases],['g','Gastos','G-',4,()=>S.expenses],['a','Ajustes de inventario','AJ-',3,()=>S.adjust],['t','Traslados','TR-',3,()=>S.transfers],['c','Movimientos de caja','MC-',4,()=>S.cashMoves]];
+const SEQS=[['q','Cotizaciones','COT-',4,()=>S.quotes],['sv','Cotizaciones de servicio','CS-',4,()=>S.svcQuotes],['s','Ventas','S-',4,()=>S.sales],['n','Notas de crédito','NC-',4,()=>S.returns],['p','Compras','E-',3,()=>S.purchases],['g','Gastos','G-',4,()=>S.expenses],['a','Ajustes de inventario','AJ-',3,()=>S.adjust],['t','Traslados','TR-',3,()=>S.transfers],['c','Movimientos de caja','MC-',4,()=>S.cashMoves]];
 const seqMax=f=>f().reduce((a,x)=>Math.max(a,+x.num||0),0);
 function rSeq(){
   $('#cf-seq').innerHTML=`<p class="note" style="margin:0 0 10px">Define el número con el que empezará el próximo documento. No puede ser menor o igual al último número que ya existe (aunque esté anulado), para que no se repitan. Si eliminaste todas las cotizaciones de prueba, puedes volver a empezar en 1.</p>
@@ -4343,7 +4342,7 @@ async function imFile(file){
 
 /* ---------- documentos PDF ---------- */
 /* ---------- cuadro de texto libre en los PDF ---------- */
-const PDF_KINDS={cot:'Cotización',svc:'Cotización de servicio',prof:'Proforma de venta',guia:'Guía de despacho',nc:'Nota de crédito',ped:'Confirmación de pedido',stmt:'Estado de cuenta',rep:'Reportes (kardex, gastos, caja, cobranzas, pagos y resultados)'};
+const PDF_KINDS={cot:'Cotización',svc:'Cotización de servicio',prof:'Proforma de venta',guia:'Guía de despacho',nc:'Nota de crédito',stmt:'Estado de cuenta',rep:'Reportes (kardex, gastos, caja, cobranzas, pagos y resultados)'};
 const pdfNoteDef=k=>{const n=(S.settings.pdfNotes||{})[k]||{};return{title:n.title||'Observaciones',text:n.text||''}};
 const pdfClean=t=>String(t||'').replace(/\r/g,'').replace(/[“”«»]/g,'"').replace(/[‘’]/g,"'").replace(/[–—]/g,'-').replace(/[•●▪►✓✔]/g,'-').replace(/…/g,'...').replace(/[^\n\t\x20-\x7e\xa0-\xff€]/g,'');
 function pdfAsk(kind,obj,gen){
@@ -4503,7 +4502,7 @@ function fullXlsx(){
   const PD=live(S.orders).map(o=>({'N°':oNo(o),Fecha:fd(o.date),OC:o.oc,Cliente:cname(o.clientId),Entrega:o.delivery?fd(o.delivery):'','Total S/ sin IGV':totals(o.lines,'price').sub,'Avance %':r2(ordStatus(o).pct*100)}));
   const K=C.rows.map(r=>({Fecha:fd(r.date),Tipo:r.type,Documento:r.doc,SKU:r.sku,Almacén:whName(r.wh),'Cliente/Proveedor':r.party,'Entrada und':r.inQ||'','Salida und':r.outQ||'','Saldo und':r2(r.balQ),'Costo unit. S/':r.tr?'':r2(r.uc),'Saldo valorizado S/':r2(r.balV)}));
   const G=EA().map(g=>({'N°':gNo(g),Fecha:fd(g.date),Categoría:g.cat,Descripción:g.desc,Proveedor:g.supplier,Comprobante:g.docType,'N° comprobante':g.doc,Pago:g.accountId?accName(g.accountId):'Por pagar','Total S/':r2(g.amount),'Sin IGV S/':r2(gBase(g)),'IGV S/':r2(gIgv(g))}));
-  xlsx([['Productos',P],['Clientes',Cl],['Proveedores',Pr],['Tarifas pactadas',T],['Compras',E],['Ventas',V],['Notas de crédito',NC],['Pedidos',PD],['Kardex',K],['Gastos',G],['Por cobrar',cobData()],['Por pagar',ppData()],['Caja y bancos',cjData()],['Cotizaciones de servicio',S.svcQuotes.map(x=>{const t=svTot(x);return{'N°':svNo(x),Fecha:fd(x.date),Cliente:x.client.name,'RUC/DNI':x.client.doc,Tipo:x.cat,Servicio:x.title,'Valor de venta S/':t.vv,'IGV S/':t.igv,'Total S/':t.tot,Estado:(SVST[x.status]||SVST.pend)[0]}})]],'ERP_CentralAA_'+today()+'.xlsx');
+  xlsx([['Productos',P],['Clientes',Cl],['Proveedores',Pr],['Tarifas pactadas',T],['Compras',E],['Ventas',V],['Notas de crédito',NC],['Kardex',K],['Gastos',G],['Por cobrar',cobData()],['Por pagar',ppData()],['Caja y bancos',cjData()],['Cotizaciones de servicio',S.svcQuotes.map(x=>{const t=svTot(x);return{'N°':svNo(x),Fecha:fd(x.date),Cliente:x.client.name,'RUC/DNI':x.client.doc,Tipo:x.cat,Servicio:x.title,'Valor de venta S/':t.vv,'IGV S/':t.igv,'Total S/':t.tot,Estado:(SVST[x.status]||SVST.pend)[0]}})]],'ERP_CentralAA_'+today()+'.xlsx');
 }
 function backupModal(){
   openModal('Respaldo y exportación',`<div class="bk">
@@ -4519,7 +4518,7 @@ function backupModal(){
    <button class="btn adm" data-act="b-json">Descargar respaldo completo (.json)</button>
    <button class="btn adm" data-act="b-copy">Copiar respaldo al portapapeles</button>
    <label class="btn adm" style="display:flex;cursor:pointer">Importar respaldo (.json)<input type="file" id="b-file" accept=".json,application/json" style="display:none"></label>
-   <button class="btn cost" data-act="b-xlsx">Exportar todo a Excel (.xlsx, 14 hojas)</button>
+   <button class="btn cost" data-act="b-xlsx">Exportar todo a Excel (.xlsx, 13 hojas)</button>
    <button class="btn adm" data-act="b-reset" style="color:var(--bad)">Restablecer datos iniciales</button></div>`,()=>{
     const bf=$('#b-file');if(bf)bf.addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
       try{const d=norm(JSON.parse(await f.text()));closeModal();
@@ -4905,7 +4904,7 @@ document.addEventListener('click',async e=>{
   if(a==='c-edit')return partyForm('c',cli(id));
   if(a==='c-stmt'){const c=cli(id);if(c)pdfAsk('stmt',c,n=>pdfStatement(c,n));return}
   if(a==='c-remind'){const c=cli(id);if(c)reminderModal(c);return}
-  if(a==='c-del'){if(S.sales.some(s=>s.clientId===id)||S.orders.some(o=>o.clientId===id))return toast('No se puede eliminar: el cliente tiene ventas o pedidos');
+  if(a==='c-del'){if(S.sales.some(s=>s.clientId===id)||S.orders.some(o=>o.clientId===id))return toast('No se puede eliminar: el cliente tiene ventas registradas');
     if(await ask('¿Eliminar este cliente y su tarifario?','Eliminar',true)){const c=cli(id);S.clients=S.clients.filter(x=>x.id!==id);delete S.prices[id];logA('Cliente eliminado',c.name);commit()}return}
   if(a==='sp-new')return partyForm('s');
   if(a==='sp-edit')return partyForm('s',sup(id));
