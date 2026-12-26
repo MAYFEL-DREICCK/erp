@@ -3079,12 +3079,18 @@ const whOpts=sel=>S.warehouses.map(w=>`<option value="${w.id}" ${w.id===sel?'sel
 /* ---------- usuarios, permisos y bitácora ---------- */
 const ROLES={admin:{label:'Administrador',views:null},
   vendedor:{label:'Vendedor',views:['dashboard','productos','clientes','salidas','servicios','cobranzas'],noCost:true,noAdm:true},
-  almacen:{label:'Almacén',views:['dashboard','productos','entradas','kardex'],noCost:true,noAdm:true}};
+  almacen:{label:'Almacén',views:['dashboard','productos','entradas','kardex'],noCost:true,noAdm:true},
+  custom:{label:'Personalizado',views:[],noCost:true,noAdm:true}};
+const MODS=[['dashboard','Panel'],['productos','Productos'],['clientes','Clientes'],['proveedores','Proveedores'],['salidas','Ventas y cotizaciones'],['servicios','Servicios'],['entradas','Compras'],['kardex','Kardex'],['gastos','Gastos'],['caja','Caja y bancos'],['cobranzas','Por cobrar'],['pagos','Por pagar'],['reportes','Reportes']];
+/* módulos y costos de cada usuario: los elegidos al crearlo, o los de su tipo */
+const uViews=u=>!u||u.role==='admin'?null:(Array.isArray(u.views)?u.views:((ROLES[u.role]||ROLES.vendedor).views||[]));
+const uCost=u=>!u||u.role==='admin'||(u.cost!=null?!!u.cost:!(ROLES[u.role]||{}).noCost);
+const roleLabel=u=>u.role==='admin'?'Administrador':(ROLES[u.role]||ROLES.custom).label;
 const SESS='centralaa-erp-user';
 let ME=null;
 const hasUsers=()=>S.users.length>0;
 const role=()=>ME?ME.role:'admin';
-const canView=v=>{const r=ROLES[role()]||ROLES.admin;return !r.views||r.views.includes(v)};
+const canView=v=>{if(!ME)return true;if(v==='config')return ME.role==='admin';const vs=uViews(ME);return !vs||vs.includes(v)};
 const isAdmin=()=>role()==='admin';
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const pinHash=(u,pin)=>sha('aa-erp|'+u.id+'|'+pin);
@@ -3107,12 +3113,12 @@ setInterval(()=>{if(ME&&lockMs()&&Date.now()-lastAct>lockMs())lockNow()},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hidAt=Date.now();else if(hidAt&&ME&&lockMs()&&Date.now()-hidAt>lockMs()){hidAt=0;lockNow()}});
 function logA(a,d){S.log.push({ts:Date.now(),u:ME?ME.name:'—',a,d:String(d||'').slice(0,300)});if(S.log.length>3000)S.log.splice(0,S.log.length-3000)}
 function applyRole(){
-  const r=ROLES[role()]||ROLES.admin;
-  document.body.classList.toggle('no-cost',!!r.noCost);document.body.classList.toggle('no-adm',!!r.noAdm);
+  document.body.classList.toggle('no-cost',!uCost(ME));document.body.classList.toggle('no-adm',!!ME&&ME.role!=='admin');
   document.body.classList.toggle('single-wh',S.warehouses.length<2);
   $$('.tabs a').forEach(a=>a.hidden=!canView(a.dataset.v));
   $('#userBadge').hidden=!ME;$('#logoutBtn').hidden=!ME;
-  if(ME)$('#userBadge').textContent=ME.name+' · '+r.label;
+  if(ME)$('#userBadge').textContent=ME.name+' · '+roleLabel(ME);
+  if(typeof view!=='undefined'&&!canView(view)&&$('#v-'+view))route();
   const co=S.settings.company;$('#coName').textContent=co.name;$('#coSub').textContent='RUC '+co.ruc+' · ERP de inventario, ventas y finanzas';
 }
 function checkSession(){
@@ -3124,7 +3130,7 @@ function checkSession(){
 }
 function showLogin(){
   const L=$('#login');L.hidden=false;
-  $('#lg-user').innerHTML=S.users.map(u=>`<option value="${u.id}">${esc(u.name)} · ${esc((ROLES[u.role]||{}).label||u.role)}</option>`).join('');
+  $('#lg-user').innerHTML=S.users.map(u=>`<option value="${u.id}">${esc(u.name)} · ${esc(roleLabel(u))}</option>`).join('');
   $('#lg-pin').value='';$('#lg-msg').textContent='';setTimeout(()=>$('#lg-pin').focus(),50);
 }
 async function doLogin(e){
@@ -4222,9 +4228,13 @@ RENDER.config=function(){
   const usedWh=w=>C.rows.some(r=>r.wh===w.id);
   $('#cf-wh').innerHTML=`<table class="t"><thead><tr><th>Almacén</th><th class="n">Unidades en stock</th><th></th></tr></thead><tbody>${S.warehouses.map(w=>`<tr><td><b>${esc(w.name)}</b>${w.id===st.defWh?' <span class="badge b-cob">por defecto</span>':''}</td><td class="n">${nfq.format(S.products.reduce((a,p)=>a+whStock(p.id,w.id),0))}</td><td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="wh-ren" data-id="${w.id}">Renombrar</button>${!usedWh(w)&&S.warehouses.length>1?`<button class="btn sm del" data-act="wh-del" data-id="${w.id}">Eliminar</button>`:''}</div></td></tr>`).join('')}</tbody></table>
    <div class="row" style="margin-top:10px"><input id="wh-new" placeholder="Nombre del nuevo almacén (ej. Almacén Challhuahuacho)" style="flex:1 1 260px;width:auto"><button class="btn" data-act="wh-add">+ Agregar almacén</button></div>`;
-  $('#cf-users').innerHTML=`<p class="note" style="margin:0 0 10px">${hasUsers()?'El ERP pide usuario y PIN al abrir. Protección básica para el orden del equipo: no reemplaza la seguridad de una computadora con contraseña.':'Sin usuarios, cualquiera que abra el archivo tiene acceso total. Crea primero un administrador.'} Vendedor: ventas, cotizaciones, servicios, clientes y cobranzas, sin ver costos. Almacén: productos, compras y kardex físico.</p>
-   ${hasUsers()?`<table class="t"><thead><tr><th>Usuario</th><th>Rol</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b>${ME&&ME.id===u.id?' <span class="badge b-ok">sesión actual</span>':''}</td><td>${esc((ROLES[u.role]||{}).label||u.role)}</td><td><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="u-pin" data-id="${u.id}">Cambiar PIN</button><button class="btn sm del" data-act="u-del" data-id="${u.id}">Eliminar</button></div></td></tr>`).join('')}</tbody></table>`:''}
-   <div class="fgrid" style="margin-top:10px"><label>Nombre<input id="u-name" placeholder="Ej. Ana Pérez"></label><label>Rol<select id="u-role">${hasUsers()?'<option value="admin">Administrador</option><option value="vendedor">Vendedor</option><option value="almacen">Almacén</option>':'<option value="admin">Administrador</option>'}</select></label><label>PIN (6 a 8 dígitos)<input id="u-pin" type="password" inputmode="numeric" autocomplete="new-password"></label><div class="row" style="align-self:end"><button class="btn pri" data-act="u-add">+ Agregar usuario</button></div></div>`;
+  const modsOf=u=>{const v=uViews(u);return v?MODS.filter(m=>v.includes(m[0])).map(m=>m[1]).join(', ')||'Ninguno':'Todos + Configuración'};
+  $('#cf-users').innerHTML=`<p class="note" style="margin:0 0 10px">${hasUsers()?'El ERP pide usuario y PIN al abrir. El administrador entra a todo; a los demás usuarios les eliges a qué módulos pueden entrar y si ven costos y utilidades.':'Sin usuarios, cualquiera que abra el ERP tiene acceso total. Crea primero un administrador.'}</p>
+   ${hasUsers()?`<div class="scroll"><table class="t"><thead><tr><th>Usuario</th><th>Tipo</th><th>Puede entrar a</th><th>Costos</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr><td><b>${esc(u.name)}</b>${ME&&ME.id===u.id?' <span class="badge b-ok">sesión actual</span>':''}</td><td class="nw">${esc(roleLabel(u))}</td><td>${esc(modsOf(u))}</td><td class="nw">${uCost(u)?'Ve':'No ve'}</td><td><div class="row" style="flex-wrap:nowrap">${u.role!=='admin'?`<button class="btn sm" data-act="u-perm" data-id="${u.id}">Permisos</button>`:''}<button class="btn sm" data-act="u-pin" data-id="${u.id}">Cambiar PIN</button><button class="btn sm del" data-act="u-del" data-id="${u.id}">Eliminar</button></div></td></tr>`).join('')}</tbody></table></div>`:''}
+   <h4 style="margin:16px 0 6px">Nuevo usuario</h4>
+   <div class="fgrid"><label>Nombre<input id="u-name" placeholder="Ej. Ana Pérez"></label><label>Tipo<select id="u-role">${hasUsers()?'<option value="vendedor">Vendedor</option><option value="almacen">Almacén</option><option value="custom">Personalizado</option><option value="admin">Administrador (todo)</option>':'<option value="admin">Administrador</option>'}</select></label><label>PIN (6 a 8 dígitos)<input id="u-pin" type="password" inputmode="numeric" autocomplete="new-password"></label></div>
+   ${hasUsers()?`<div id="u-perms" style="margin-top:10px">${permBoxes('u',ROLES.vendedor.views,false)}</div>`:''}
+   <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" data-act="u-add">+ Agregar usuario</button></div>`;
   const ct=st.closedThrough;
   $('#cf-close').innerHTML=`<p style="margin:0 0 10px">${ct?`Cerrado hasta <b>${esc(monthLabel(ct))}</b>: no se pueden registrar, editar ni anular documentos con fecha hasta ese mes.`:'Ningún mes cerrado todavía.'}</p>
    <div class="row"><input type="month" id="cl-month" value="${esc(ct||ymd(new Date(new Date().getFullYear(),new Date().getMonth()-1,1)).slice(0,7))}" style="width:auto"><button class="btn pri" data-act="cl-close">Cerrar hasta este mes</button>${ct?'<button class="btn" data-act="cl-open">Reabrir el último mes cerrado</button>':''}</div>
@@ -4237,14 +4247,32 @@ RENDER.config=function(){
   $('#cf-log').innerHTML=`<div class="row" style="margin-bottom:10px"><input id="lg-q" placeholder="Buscar en la bitácora" value="${esc(lq)}" style="flex:1 1 240px;width:auto"><button class="btn sm" data-act="lg-xlsx">Exportar bitácora</button></div>
    <div class="scroll"><table class="t"><thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>${LG.length?LG.map(x=>`<tr><td class="nw">${esc(fdt(x.ts))}</td><td>${esc(x.u)}</td><td>${esc(x.a)}</td><td>${esc(x.d)}</td></tr>`).join(''):'<tr><td colspan="4" class="empty">Sin registros.</td></tr>'}</tbody></table></div>`;
 };
+function permBoxes(px,views,cost){
+  return `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0"><legend style="padding:0 6px;font-weight:600">Módulos a los que puede entrar</legend>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px">${MODS.map(([k,l])=>`<label class="ck"><input type="checkbox" class="${px}-mod" value="${k}" ${views.includes(k)?'checked':''}>${esc(l)}</label>`).join('')}</div>
+   <label class="ck" style="margin-top:10px"><input type="checkbox" id="${px}-cost" ${cost?'checked':''}>Puede ver costos, márgenes y utilidades</label>
+   <p class="note" style="margin:6px 0 0">Configuración (usuarios, respaldos, cierre de mes) es solo para administradores.</p></fieldset>`;
+}
+const readMods=px=>$$('.'+px+'-mod').filter(x=>x.checked).map(x=>x.value);
+const presetOf=(views,cost)=>{const k=['vendedor','almacen'].find(r=>!cost&&ROLES[r].views.length===views.length&&ROLES[r].views.every(v=>views.includes(v)));return k||'custom'};
+document.addEventListener('change',e=>{if(e.target.id!=='u-role')return;const r=e.target.value,box=$('#u-perms');if(!box)return;box.hidden=r==='admin';if(ROLES[r]&&ROLES[r].views&&r!=='custom')box.innerHTML=permBoxes('u',ROLES[r].views,false)});
+function permModal(u){
+  openModal('Permisos · '+u.name,`<div>${permBoxes('pm',uViews(u)||[],uCost(u))}<p class="note" id="pm-m" style="margin:8px 0 0;color:var(--bad)"></p><div class="actions" style="margin-top:12px"><button type="button" class="btn" data-act="m-close">Cancelar</button><button class="btn pri" id="pm-ok">Guardar permisos</button></div></div>`,()=>{
+    $('#pm-ok').onclick=async()=>{const v=readMods('pm');if(!v.length)return $('#pm-m').textContent='Elige al menos un módulo.';
+      if(!await requireAdmin('Cambiar permisos de '+u.name))return;
+      const c=$('#pm-cost').checked;u.views=v;u.cost=c;u.role=presetOf(v,c);logA('Permisos cambiados',u.name+': '+MODS.filter(m=>v.includes(m[0])).map(m=>m[1]).join(', ')+(c?' · ve costos':''));closeModal();commit();toast('Permisos de '+u.name+' guardados')};
+  });
+}
 async function addUser(){
   const name=$('#u-name').value.trim(),role=$('#u-role').value,pin=$('#u-pin').value.trim();
   if(!name)return toast('Escribe el nombre');if(!pinOk(pin))return toast(PIN_RULE);
   if(S.users.some(u=>u.name.toLowerCase()===name.toLowerCase()))return toast('Ya existe un usuario con ese nombre');
   if(hasUsers()&&!isAdmin())return toast('Solo un administrador puede crear usuarios');
-  const u={id:uid(),name,role};u.pin=await pinHash(u,pin);const first=!hasUsers();S.users.push(u);
+  const u={id:uid(),name,role};
+  if(role!=='admin'&&hasUsers()){const v=readMods('u'),c=!!($('#u-cost')&&$('#u-cost').checked);if(!v.length)return toast('Elige al menos un módulo para este usuario');u.views=v;u.cost=c;u.role=presetOf(v,c)}
+  u.pin=await pinHash(u,pin);const first=!hasUsers();S.users.push(u);
   if(first){ME=u;try{sessionStorage.setItem(SESS,u.id)}catch(e){}}
-  logA('Usuario creado',name+' · '+ROLES[role].label);commit();toast(first?'Administrador creado. Desde ahora el ERP pedirá PIN al abrir.':'Usuario creado');
+  logA('Usuario creado',name+' · '+roleLabel(u)+(u.views?' · '+MODS.filter(m=>u.views.includes(m[0])).map(m=>m[1]).join(', '):''));commit();toast(first?'Administrador creado. Desde ahora el ERP pedirá PIN al abrir.':'Usuario creado');
 }
 async function changePin(u){
   openModal('Cambiar PIN · '+u.name,`<form id="cpf" class="fgrid"><label>Nuevo PIN (6 a 8 dígitos)<input name="p" type="password" inputmode="numeric" autocomplete="new-password" required></label><label>Repetir PIN<input name="p2" type="password" inputmode="numeric" required></label><div class="span2 actions"><button type="button" class="btn" data-act="m-close">Cancelar</button><button class="btn pri">Guardar</button></div></form>`,()=>{
@@ -5077,6 +5105,7 @@ document.addEventListener('click',async e=>{
   if(a==='wh-ren'){const w=S.warehouses.find(x=>x.id===id);openModal('Renombrar almacén',`<form id="whf" class="fgrid"><label class="span2">Nombre<input name="n" value="${esc(w.name)}" required></label><div class="span2 actions"><button type="button" class="btn" data-act="m-close">Cancelar</button><button class="btn pri">Guardar</button></div></form>`,()=>$('#whf').addEventListener('submit',ev=>{ev.preventDefault();w.name=ev.target.n.value.trim();closeModal();commit()}));return}
   if(a==='wh-del'){S.warehouses=S.warehouses.filter(x=>x.id!==id);if(S.settings.defWh===id)S.settings.defWh=S.warehouses[0].id;return commit()}
   if(a==='u-add')return addUser();
+  if(a==='u-perm'){const u=S.users.find(x=>x.id===id);if(u)permModal(u);return}
   if(a==='u-pin'){const u=S.users.find(x=>x.id===id);if(u)changePin(u);return}
   if(a==='u-del'){const u=S.users.find(x=>x.id===id);if(u)delUser(u);return}
   if(a==='cl-close'){const mo=$('#cl-month').value;if(!mo)return;if(mo>=today().slice(0,7)&&!await ask('Vas a cerrar el mes en curso. Ya no podrás registrar movimientos con fecha de este mes. ¿Continuar?','Cerrar',true))return;
